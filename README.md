@@ -1,4 +1,4 @@
-# ADGroupAtlas v1.12.2 – deployment preview
+# ADGroupAtlas
 
 Install from an elevated Windows PowerShell 5.1 session on a domain-joined management server with the RSAT ActiveDirectory module. The installer runs with local administrator rights. A domain account with read access to the queried AD objects is sufficient for the export. Review scripts and unblock downloaded files if required by your policy. Do not bypass enterprise execution policy.
 
