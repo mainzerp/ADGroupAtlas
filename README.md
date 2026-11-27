@@ -10,7 +10,9 @@ Captured with fictional directory data. See the [user guide](docs/user-guide.md)
 
 ## Installation
 
-`Install-WindowsFeature RSAT-AD-PowerShell` (Windows Server, if needed).
+1. On GitHub, select **Code → Download ZIP** and extract the archive on the management server. The ZIP contains all the source files needed for installation. [ADGroupAtlas on GitHub](https://github.com/mainzerp/ADGroupAtlas)
+2. Open Windows PowerShell 5.1 as a local administrator and change to the extracted folder containing `Install-ADGroupAtlas.ps1`. If the RSAT module is missing on Windows Server, run `Install-WindowsFeature RSAT-AD-PowerShell`.
+3. Run one of the installer commands below from that folder. The installer copies the application files to `C:\ADGroupAtlas` by default. To use a different destination, pass `-InstallPath`. The destination directory must not already exist.
 
 Supply the domain account for the initial export from the management server's domain.
 
@@ -28,6 +30,8 @@ For scheduled exports, use this installer command on a fresh installation.
 Windows Task Scheduler stores the account credentials and runs subsequent exports under that account. The account needs **Log on as a batch job** on the management server. Check the task's last run result and `Logs\export.log` after a scheduled run.
 
 Without `-Credential`, the initial export uses the current PowerShell account's AD permissions.
+
+After installation succeeds, you can remove the extracted source folder.
 
 Local file mode: import Web\ADGroupAtlas.json manually via Snapshots > Import snapshot. HTTPS mode: automatic load on page open; Refresh data button for updates. No background browser polling. The explorer starts empty until a published export is available or a snapshot is imported.
 
