@@ -1,1 +1,44 @@
-# ADGroupAtlas
+# ADGroupAtlas v1.12.2 – deployment preview
+
+Install from an elevated Windows PowerShell 5.1 session on a domain-joined management server with the RSAT ActiveDirectory module. The installer runs with local administrator rights. A domain account with read access to the queried AD objects is sufficient for the export. Review scripts and unblock downloaded files if required by your policy. Do not bypass enterprise execution policy.
+
+## Screenshots
+
+![ADGroupAtlas group explorer in dark mode](docs/screenshots/group-explorer.png)
+
+Captured with fictional directory data. See the [user guide](docs/user-guide.md) for screenshots of the OU hierarchy and the object inspector.
+
+## Installation
+
+`Install-WindowsFeature RSAT-AD-PowerShell` (Windows Server, if needed).
+
+Supply the domain account for the initial export from the management server's domain.
+
+```powershell
+$cred = Get-Credential -UserName 'CONTOSO\svc_adgroupatlas' -Message 'Active Directory export account'
+.\Install-ADGroupAtlas.ps1 -Credential $cred
+```
+
+For scheduled exports, use this installer command on a fresh installation.
+
+```powershell
+.\Install-ADGroupAtlas.ps1 -Schedule -Credential $cred -IntervalMinutes 60
+```
+
+Windows Task Scheduler stores the account credentials and runs subsequent exports under that account. The account needs **Log on as a batch job** on the management server. Check the task's last run result and `Logs\export.log` after a scheduled run.
+
+Without `-Credential`, the initial export uses the current PowerShell account's AD permissions.
+
+Local file mode: import Web\ADGroupAtlas.json manually via Snapshots > Import snapshot. HTTPS mode: automatic load on page open; Refresh data button for updates. No background browser polling. The explorer starts empty until a published export is available or a snapshot is imported.
+
+## Optional IIS (manual)
+Install Web-Server, Web-Windows-Auth and Web-Url-Auth. Create a dedicated site pointing only to Web, bind HTTPS with a trusted certificate and DNS. Disable anonymous authentication, enable Windows authentication, remove default allow-all authorization and allow only an explicitly approved AD group. Configure NTFS read/traverse rights for the relevant IIS identities and approved users on the installation root/Web as appropriate, never Scripts or Logs. Verify JSON MIME type application/json; block temporary .tmp files and directory browsing. Verify unauthorized users cannot retrieve index.html or ADGroupAtlas.json before opening access. No public exposure. No IIS configuration is automated by this installer.
+
+## Limits
+Single domain, direct group membership and user primary groups, OU/container hierarchy. External or unresolved members, cross-domain trust and actual ACL/NTFS/share permissions are not fully represented. Large graphs may be slow. Export replaces JSON atomically on the same filesystem and retains the prior snapshot on export failure; restrict access to temporary files as well. Log contains potentially sensitive error details; rotate logs manually. Configuration JSON documents defaults only. Uninstall script optionally removes scheduled task; files and IIS are manually removed. Windows/AD installation has not been tested in this environment.
+
+## Upgrade existing installation
+Back up the existing Web\index.html and replace it with Web\index.html from this package. Keep your existing JSON export, scheduled task and IIS settings. The installer is for new directories only.
+
+## UI features
+Light and dark modes (dark default), collapsible sidebar, interactive graph and object type legend, snapshot import/export, object JSON and print-to-PDF reports with isolated relationship graph. PDF reports describe group memberships and known mappings, not verified effective permissions.
