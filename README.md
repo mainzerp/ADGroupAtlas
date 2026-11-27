@@ -35,6 +35,29 @@ After installation succeeds, you can remove the extracted source folder.
 
 Local file mode: import Web\ADGroupAtlas.json manually via Snapshots > Import snapshot. HTTPS mode: automatic load on page open; Refresh data button for updates. No background browser polling. The explorer starts empty until a published export is available or a snapshot is imported.
 
+## Optional Microsoft Entra ID export
+
+The exporter can add Entra security groups, Microsoft 365 groups, and classic distribution groups and mail-enabled security groups visible to Microsoft Graph. Synced groups and users are merged with their local AD objects when the local SID uniquely matches Entra's on-premises SID.
+
+1. Install `Microsoft.Graph.Authentication` on the management server with `Install-Module Microsoft.Graph.Authentication -Scope AllUsers`. See the [Graph PowerShell prerequisites](https://learn.microsoft.com/en-us/powershell/microsoftgraph/installation).
+2. Register a single-tenant app in Microsoft Entra ID. Grant admin consent for the Microsoft Graph **application** permissions `GroupMember.Read.All` and `User.Read.All`. The exporter uses the latter to read names and on-premises SIDs for user members. If the tenant has groups with hidden membership, grant `Member.Read.Hidden` to include them. See [group member permissions](https://learn.microsoft.com/en-us/graph/api/group-list-members?view=graph-rest-1.0) and [user list permissions](https://learn.microsoft.com/en-us/graph/api/user-list?view=graph-rest-1.0).
+3. Upload the certificate's public key to the app registration. Install the certificate with its private key in the management server's **Local Computer → Personal** certificate store. The account running the first export and any scheduled export account both need read access to the private key. See [Graph PowerShell app-only authentication](https://learn.microsoft.com/en-us/powershell/microsoftgraph/authentication-commands).
+
+Pass the Directory (tenant) ID, Application (client) ID, and certificate thumbprint to the installer. Add `-Schedule -IntervalMinutes 60` to the command if you want scheduled exports.
+
+```powershell
+$entra = @{
+    EntraTenantId               = '<directory-tenant-id>'
+    EntraClientId               = '<application-client-id>'
+    EntraCertificateThumbprint  = '<certificate-thumbprint>'
+}
+.\Install-ADGroupAtlas.ps1 -Credential $cred @entra
+```
+
+For an existing installation, update `Web\index.html` and add or replace the two export scripts in `Scripts`. Run `Scripts\Export-ADGroupAtlas.ps1` with the same three Entra parameters. For scheduled exports, append those parameters and their values to the task's PowerShell arguments. The tenant ID, client ID, and thumbprint identify the app and certificate. The private key stays in the certificate store.
+
+If the Graph query fails, the exporter keeps the previous published snapshot and records the failure in `Logs\export.log`. Exchange Online dynamic distribution groups require a separate Exchange export. Microsoft Graph v1.0 can also omit service principals from group membership results. See [Graph group types](https://learn.microsoft.com/en-us/graph/api/resources/groups-overview?view=graph-rest-1.0) and [limitations of the members endpoint](https://learn.microsoft.com/en-us/graph/api/group-list-members?view=graph-rest-1.0).
+
 ## Optional IIS (manual)
 Install Web-Server, Web-Windows-Auth and Web-Url-Auth. Create a dedicated site pointing only to Web, bind HTTPS with a trusted certificate and DNS. Disable anonymous authentication, enable Windows authentication, remove default allow-all authorization and allow only an explicitly approved AD group. Configure NTFS read/traverse rights for the relevant IIS identities and approved users on the installation root/Web as appropriate, never Scripts or Logs. Verify JSON MIME type application/json; block temporary .tmp files and directory browsing. Verify unauthorized users cannot retrieve index.html or ADGroupAtlas.json before opening access. No public exposure. No IIS configuration is automated by this installer.
 

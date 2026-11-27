@@ -1,9 +1,16 @@
 # Read-only export; run in Windows PowerShell with RSAT ActiveDirectory module.
 param(
     [string]$OutputPath = (Join-Path $PSScriptRoot '..\Web\ADGroupAtlas.json'),
-    [PSCredential]$Credential
+    [PSCredential]$Credential,
+    [guid]$EntraTenantId = [guid]::Empty,
+    [guid]$EntraClientId = [guid]::Empty,
+    [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$EntraCertificateThumbprint
 )
 $ErrorActionPreference = 'Stop'
+$includeEntra = $EntraTenantId -ne [guid]::Empty -or $EntraClientId -ne [guid]::Empty -or $EntraCertificateThumbprint
+if ($includeEntra -and ($EntraTenantId -eq [guid]::Empty -or $EntraClientId -eq [guid]::Empty -or !$EntraCertificateThumbprint)) {
+    throw 'Entra export requires EntraTenantId, EntraClientId and EntraCertificateThumbprint.'
+}
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 $logDir = Join-Path $PSScriptRoot '..\Logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -26,6 +33,7 @@ function Add-Node($obj, $type) {
     $id = [string]$obj.DistinguishedName
     $map[$id] = $true
     $nodes.Add([ordered]@{ id=$id; label=[string]$obj.Name; type=$type; dn=$id; sam=$obj.SamAccountName; description=$obj.Description; enabled=$obj.Enabled; groupCategory=if ($type -eq 'group') { [string]$obj.GroupCategory } else { $null }; groupScope=if ($type -eq 'group') { [string]$obj.GroupScope } else { $null } })
+    if ($includeEntra -and $obj.SID) { $nodes[$nodes.Count - 1].sid = [string]$obj.SID }
 }
 $nodes.Add([ordered]@{id=$domain.DistinguishedName;label=$domain.DNSRoot;type='domain';dn=$domain.DistinguishedName})
 $map[$domain.DistinguishedName] = $true
@@ -52,6 +60,9 @@ foreach ($node in $nodes) {
     if ($node.id -match '(?s)^(?:\\.|[^\\,])*,(.+)$' -and $map.ContainsKey($Matches[1])) {
         $edges.Add(@{from=$Matches[1];to=$node.id;relation='contains'})
     }
+}
+if ($includeEntra) {
+    & (Join-Path $PSScriptRoot 'Add-EntraSnapshot.ps1') -TenantId $EntraTenantId -ClientId $EntraClientId -CertificateThumbprint $EntraCertificateThumbprint -Nodes $nodes -Edges $edges
 }
 $json = @{domain=$domain.DNSRoot;exportedAt=[DateTime]::UtcNow.ToString('o');nodes=@($nodes.ToArray());edges=@($edges.ToArray())} | ConvertTo-Json -Depth 6
 [IO.File]::WriteAllText($tmp,$json,(New-Object System.Text.UTF8Encoding($false)))

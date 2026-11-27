@@ -1,12 +1,30 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param([string]$InstallPath='C:\ADGroupAtlas',[switch]$Schedule,[PSCredential]$Credential,[ValidateRange(5,1440)][int]$IntervalMinutes=60)
+param(
+  [string]$InstallPath='C:\ADGroupAtlas',
+  [switch]$Schedule,
+  [PSCredential]$Credential,
+  [ValidateRange(5,1440)][int]$IntervalMinutes=60,
+  [guid]$EntraTenantId = [guid]::Empty,
+  [guid]$EntraClientId = [guid]::Empty,
+  [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$EntraCertificateThumbprint
+)
 $ErrorActionPreference='Stop'
 $InstallPath=[IO.Path]::GetFullPath($InstallPath)
 if(Test-Path $InstallPath){throw 'Choose a new installation directory. Existing data will not be overwritten.'}
 if($Schedule -and !$Credential){throw 'Scheduling requires -Credential.'}
 Import-Module ActiveDirectory -ErrorAction Stop
 $exportParams = @{}
+$entraArguments = ''
+if ($EntraTenantId -ne [guid]::Empty -or $EntraClientId -ne [guid]::Empty -or $EntraCertificateThumbprint) {
+  if ($EntraTenantId -eq [guid]::Empty -or $EntraClientId -eq [guid]::Empty -or !$EntraCertificateThumbprint) {
+    throw 'Entra export requires EntraTenantId, EntraClientId and EntraCertificateThumbprint.'
+  }
+  $exportParams.EntraTenantId = $EntraTenantId
+  $exportParams.EntraClientId = $EntraClientId
+  $exportParams.EntraCertificateThumbprint = $EntraCertificateThumbprint
+  $entraArguments = " -EntraTenantId $EntraTenantId -EntraClientId $EntraClientId -EntraCertificateThumbprint $EntraCertificateThumbprint"
+}
 if ($Credential) {
   $exportParams.Credential = $Credential
   Get-ADDomain -Current LocalComputer @exportParams | Out-Null
@@ -32,7 +50,7 @@ if($Schedule){
   if($LASTEXITCODE){throw 'Service account ACL failed for the installation directory.'}
   & icacls.exe (Join-Path $InstallPath 'Scripts') /grant "$($account):(OI)(CI)RX" | Out-Null
   if($LASTEXITCODE){throw 'Service account ACL failed.'}
-  $action=New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -File `"$script`""
+  $action=New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -File `"$script`"$entraArguments"
   $trigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes)
   $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable
   Register-ScheduledTask -TaskName 'ADGroupAtlas Export' -Action $action -Trigger $trigger -Settings $settings -User $account -Password $Credential.GetNetworkCredential().Password -RunLevel Limited | Out-Null

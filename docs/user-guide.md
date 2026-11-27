@@ -16,6 +16,8 @@ Use the search field to find and select an object by name, account name, or dist
 
 The sidebar switch turns the navigation into an icon rail. Select it again to restore the labels.
 
+With an [Entra-enabled export](../README.md#optional-microsoft-entra-id-export), the source selector next to search lists groups from local AD, synced groups, or groups visible only on the Entra side of the snapshot. You can also search by email address or user principal name. A matched synced group keeps its local OU and shows **AD + Entra (synced)** in the object inspector. A synced group without a unique local match is labelled accordingly.
+
 ![OU hierarchy in light mode with the sidebar collapsed](screenshots/ou-structure.png)
 
 ## Inspect and export an object
