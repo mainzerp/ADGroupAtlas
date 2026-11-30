@@ -69,6 +69,14 @@ With a client secret, the installer stores the value in `Config\entra-client-sec
 
 For an existing installation, update `Web\index.html` and add or replace the export scripts in `Scripts` (including `Set-EntraClientSecret.ps1` for secret authentication). Run `Scripts\Export-ADGroupAtlas.ps1` with `-EntraTenantId`, `-EntraClientId` and either `-EntraCertificateThumbprint` or `-EntraClientSecretFile`. For scheduled exports, append those parameters and their values to the task's PowerShell arguments. To create or rotate the secret file, run `Scripts\Set-EntraClientSecret.ps1 -Path <install>\Config\entra-client-secret.bin` as an administrator and enter the secret when prompted. Make sure the scheduled task account can read the file. The private key of a certificate stays in the certificate store.
 
+### One-step setup
+
+`Setup-ADGroupAtlas.ps1` does all of the above in one run from an elevated Windows PowerShell on the management server: it installs the Graph modules, creates the Entra app registration with the required permissions and admin consent, creates a client secret, downloads ADGroupAtlas from GitHub and runs the installer with a scheduled export. It asks for the service account and signs in to Entra in the browser, which needs Global Administrator or Privileged Role Administrator. Add `-IncludeHiddenMembership` to also grant `Member.Read.Hidden`.
+
+```powershell
+.\Setup-ADGroupAtlas.ps1 -IntervalMinutes 60
+```
+
 If the Graph query fails, the exporter keeps the previous published snapshot and records the failure in `Logs\export.log`. Exchange Online dynamic distribution groups require a separate Exchange export. Microsoft Graph v1.0 can also omit service principals from group membership results. See [Graph group types](https://learn.microsoft.com/en-us/graph/api/resources/groups-overview?view=graph-rest-1.0) and [limitations of the members endpoint](https://learn.microsoft.com/en-us/graph/api/group-list-members?view=graph-rest-1.0).
 
 ## Optional IIS (manual)
