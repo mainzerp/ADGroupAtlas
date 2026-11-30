@@ -56,9 +56,18 @@ Import-Module Microsoft.Graph.Authentication, Microsoft.Graph.Applications
 
 # --- 2. Entra app registration ------------------------------------------------------------
 Write-Host '[2/4] Creating the Entra app registration'
-Write-Host '  Sign in with the device code shown below: open the URL on any device with a browser.'
-# Device code avoids the WAM/browser window, which often fails in elevated sessions and on servers.
-Connect-MgGraph -Scopes 'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All' -UseDeviceAuthentication -ContextScope Process -NoWelcome | Out-Null
+$graphScopes = 'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All'
+try {
+    # WAM sign-in often fails in elevated sessions and on servers; use the system browser instead.
+    try { Set-MgGraphOption -EnableLoginByWAM $false } catch { }
+    Write-Host '  A browser window opens: sign in as Global Administrator or Privileged Role Administrator.'
+    Connect-MgGraph -Scopes $graphScopes -ContextScope Process -NoWelcome | Out-Null
+} catch {
+    Write-Warning "Browser sign-in failed: $($_.Exception.Message)"
+    Write-Host '  Falling back to device code: open the URL shown below on any device and enter the code.'
+    # Do not pipe to Out-Null: that would hide the device code message.
+    Connect-MgGraph -Scopes $graphScopes -UseDeviceAuthentication -ContextScope Process -NoWelcome
+}
 try {
     $tenantId = (Get-MgContext).TenantId
     if (Get-MgApplication -Filter "displayName eq '$AppName'") { throw "An app registration named '$AppName' already exists. Remove it or use -AppName." }
