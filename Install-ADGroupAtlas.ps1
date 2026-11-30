@@ -4,6 +4,7 @@ param(
   [string]$InstallPath='C:\ADGroupAtlas',
   [switch]$Schedule,
   [PSCredential]$Credential,
+  [string]$AdServer,
   [ValidateRange(5,1440)][int]$IntervalMinutes=60,
   [guid]$EntraTenantId = [guid]::Empty,
   [guid]$EntraClientId = [guid]::Empty,
@@ -14,9 +15,9 @@ $ErrorActionPreference='Stop'
 $InstallPath=[IO.Path]::GetFullPath($InstallPath)
 if(Test-Path $InstallPath){throw 'Choose a new installation directory. Existing data will not be overwritten.'}
 if($Schedule -and !$Credential){throw 'Scheduling requires -Credential.'}
-Import-Module ActiveDirectory -ErrorAction Stop
 $exportParams = @{}
 $entraArguments = ''
+$adArguments = ''
 $secretFile = Join-Path $InstallPath 'Config\entra-client-secret.bin'
 if ($EntraTenantId -ne [guid]::Empty -or $EntraClientId -ne [guid]::Empty -or $EntraCertificateThumbprint -or $EntraClientSecret) {
   if ($EntraTenantId -eq [guid]::Empty -or $EntraClientId -eq [guid]::Empty -or (!$EntraCertificateThumbprint -eq !$EntraClientSecret)) {
@@ -33,12 +34,15 @@ if ($EntraTenantId -ne [guid]::Empty -or $EntraClientId -ne [guid]::Empty -or $E
     $entraArguments += " -EntraCertificateThumbprint $EntraCertificateThumbprint"
   }
 }
-if ($Credential) {
-  $exportParams.Credential = $Credential
-  Get-ADDomain -Current LocalComputer -Credential $Credential | Out-Null
-} else {
-  Get-ADDomain | Out-Null
+# Verify LDAPS access before anything is installed.
+. (Join-Path $PSScriptRoot 'Scripts\AdLdap.ps1')
+if ($Credential) { $exportParams.Credential = $Credential }
+if ($AdServer) {
+  $exportParams.AdServer = $AdServer
+  $adArguments = " -AdServer $AdServer"
 }
+$ad = Connect-AtlasAd -Credential $Credential -Server $AdServer
+Write-Host "Active Directory reachable over LDAPS: $($ad.DnsRoot) via $($ad.Server)"
 if($Schedule -and (Get-ScheduledTask -TaskName 'ADGroupAtlas Export' -ErrorAction SilentlyContinue)){throw 'Task already exists.'}
 New-Item -ItemType Directory -Path $InstallPath | Out-Null
 # Restrict sensitive files to administrators, SYSTEM and installer identity.
@@ -63,7 +67,7 @@ if($Schedule){
     & icacls.exe $secretFile /grant "$($account):R" | Out-Null
     if($LASTEXITCODE){throw 'Service account ACL failed for the Entra client secret.'}
   }
-  $action=New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -File `"$script`"$entraArguments"
+  $action=New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -File `"$script`"$adArguments$entraArguments"
   $trigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes)
   $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable
   Register-ScheduledTask -TaskName 'ADGroupAtlas Export' -Action $action -Trigger $trigger -Settings $settings -User $account -Password $Credential.GetNetworkCredential().Password -RunLevel Limited | Out-Null

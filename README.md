@@ -1,6 +1,6 @@
 # ADGroupAtlas
 
-Install from an elevated Windows PowerShell 5.1 session on a domain-joined management server with the RSAT ActiveDirectory module. The installer runs with local administrator rights. A domain account with read access to the queried AD objects is sufficient for the export. Review scripts and unblock downloaded files if required by your policy. Do not bypass enterprise execution policy.
+Install from an elevated Windows PowerShell 5.1 session on a management server that reaches a domain controller over **LDAPS (port 636)**. Neither RSAT nor Active Directory Web Services is needed, and plain LDAP (port 389) is never used. The domain controller needs a server certificate that the management server trusts. The installer runs with local administrator rights. A domain account with read access to the queried AD objects is sufficient for the export. Review scripts and unblock downloaded files if required by your policy. Do not bypass enterprise execution policy.
 
 ## Screenshots
 
@@ -11,10 +11,10 @@ Captured with fictional directory data. See the [user guide](docs/user-guide.md)
 ## Installation
 
 1. On GitHub, select **Code → Download ZIP** and extract the archive on the management server. The ZIP contains all the source files needed for installation. [ADGroupAtlas on GitHub](https://github.com/mainzerp/ADGroupAtlas)
-2. Open Windows PowerShell 5.1 as a local administrator and change to the extracted folder containing `Install-ADGroupAtlas.ps1`. If the RSAT module is missing on Windows Server, run `Install-WindowsFeature RSAT-AD-PowerShell`.
+2. Open Windows PowerShell 5.1 as a local administrator and change to the extracted folder containing `Install-ADGroupAtlas.ps1`.
 3. Run one of the installer commands below from that folder. The installer copies the application files to `C:\ADGroupAtlas` by default. To use a different destination, pass `-InstallPath`. The destination directory must not already exist.
 
-Supply the domain account for the initial export from the management server's domain.
+Supply the domain account for the initial export from the management server's domain. Active Directory is read over LDAPS only. The exporter finds a domain controller through DNS (SRV records) that answers on port 636. To use a specific one, pass its FQDN with `-AdServer dc01.contoso.com`. Use the FQDN, because the name must match the domain controller's certificate. The installer checks the LDAPS connection before it installs anything.
 
 ```powershell
 $cred = Get-Credential -UserName 'CONTOSO\svc_adgroupatlas' -Message 'Active Directory export account'
@@ -29,7 +29,7 @@ For scheduled exports, use this installer command on a fresh installation.
 
 Windows Task Scheduler stores the account credentials and runs subsequent exports under that account. The account needs **Log on as a batch job** on the management server. Check the task's last run result and `Logs\export.log` after a scheduled run.
 
-Without `-Credential`, the initial export uses the current PowerShell account's AD permissions.
+Without `-Credential`, the initial export uses the current PowerShell account's AD permissions. `-AdServer` is also added to the scheduled task's arguments.
 
 After installation succeeds, you can remove the extracted source folder.
 
@@ -67,11 +67,11 @@ $entra = @{
 
 With a client secret, the installer stores the value in `Config\entra-client-secret.bin`, encrypted with machine-scope DPAPI. Only that computer can decrypt it, and NTFS permissions limit the file to administrators, SYSTEM, the installing account and the scheduled task account. Anyone who can read the file on the server can use the secret, so treat it like the secret itself. The scheduled task references the file path and never contains the secret.
 
-For an existing installation, update `Web\index.html` and add or replace the export scripts in `Scripts` (including `Set-EntraClientSecret.ps1` for secret authentication). Run `Scripts\Export-ADGroupAtlas.ps1` with `-EntraTenantId`, `-EntraClientId` and either `-EntraCertificateThumbprint` or `-EntraClientSecretFile`. For scheduled exports, append those parameters and their values to the task's PowerShell arguments. To create or rotate the secret file, run `Scripts\Set-EntraClientSecret.ps1 -Path <install>\Config\entra-client-secret.bin` as an administrator and enter the secret when prompted. Make sure the scheduled task account can read the file. The private key of a certificate stays in the certificate store.
+For an existing installation, update `Web\index.html` and add or replace the export scripts in `Scripts` (including `AdLdap.ps1`, which replaces the RSAT-based query, and `Set-EntraClientSecret.ps1` for secret authentication). Run `Scripts\Export-ADGroupAtlas.ps1` with `-EntraTenantId`, `-EntraClientId` and either `-EntraCertificateThumbprint` or `-EntraClientSecretFile`. For scheduled exports, append those parameters and their values to the task's PowerShell arguments. To create or rotate the secret file, run `Scripts\Set-EntraClientSecret.ps1 -Path <install>\Config\entra-client-secret.bin` as an administrator and enter the secret when prompted. Make sure the scheduled task account can read the file. The private key of a certificate stays in the certificate store.
 
 ### One-step setup
 
-`Setup-ADGroupAtlas.ps1` does all of the above in one run from an elevated Windows PowerShell on the management server: it installs the Graph modules, creates the Entra app registration with the required permissions and admin consent, creates a client secret, downloads ADGroupAtlas from GitHub and runs the installer with a scheduled export. It asks for the service account and signs in to Entra in a browser window (falling back to a device code if no browser opens), which needs Global Administrator or Privileged Role Administrator. Add `-IncludeHiddenMembership` to also grant `Member.Read.Hidden`.
+`Setup-ADGroupAtlas.ps1` does all of the above in one run from an elevated Windows PowerShell on the management server: it installs the Graph modules, creates the Entra app registration with the required permissions and admin consent, creates a client secret, downloads ADGroupAtlas from GitHub and runs the installer with a scheduled export. It asks for the service account (add `-AdServer dc01.contoso.com` to choose the domain controller), checks LDAPS access first and signs in to Entra in a browser window (falling back to a device code if no browser opens), which needs Global Administrator or Privileged Role Administrator. Add `-IncludeHiddenMembership` to also grant `Member.Read.Hidden`.
 
 ```powershell
 .\Setup-ADGroupAtlas.ps1 -IntervalMinutes 60

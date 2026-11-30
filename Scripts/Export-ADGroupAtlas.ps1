@@ -1,7 +1,8 @@
-# Read-only export; run in Windows PowerShell with RSAT ActiveDirectory module.
+# Read-only export over LDAPS (port 636); needs neither RSAT nor Active Directory Web Services.
 param(
     [string]$OutputPath = (Join-Path $PSScriptRoot '..\Web\ADGroupAtlas.json'),
     [PSCredential]$Credential,
+    [string]$AdServer,
     [guid]$EntraTenantId = [guid]::Empty,
     [guid]$EntraClientId = [guid]::Empty,
     [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$EntraCertificateThumbprint,
@@ -19,41 +20,48 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir 'export.log'
 $tmp = $OutputPath + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
 try {
-Import-Module ActiveDirectory
-$adParams = @{}
-if ($Credential) {
-    $adParams.Credential = $Credential
-    $domain = Get-ADDomain -Current LocalComputer @adParams
-    $adParams.Server = $domain.DNSRoot
-} else {
-    $domain = Get-ADDomain
-}
+. (Join-Path $PSScriptRoot 'AdLdap.ps1')
+$ad = Connect-AtlasAd -Credential $Credential -Server $AdServer
+$domain = [pscustomobject]@{ DNSRoot = $ad.DnsRoot; DistinguishedName = $ad.DefaultNC; DomainSID = $ad.DomainSid }
 $nodes = [System.Collections.Generic.List[object]]::new()
 $edges = [System.Collections.Generic.List[object]]::new()
 $map = @{}
-function Add-Node($obj, $type) {
-    $id = [string]$obj.DistinguishedName
+function Add-Node($row, $type) {
+    $id = [string](Get-AtlasFirst $row 'distinguishedname')
     $map[$id] = $true
-    $nodes.Add([ordered]@{ id=$id; label=[string]$obj.Name; type=$type; dn=$id; sam=$obj.SamAccountName; description=$obj.Description; enabled=$obj.Enabled; groupCategory=if ($type -eq 'group') { [string]$obj.GroupCategory } else { $null }; groupScope=if ($type -eq 'group') { [string]$obj.GroupScope } else { $null } })
-    if ($includeEntra -and $obj.SID) { $nodes[$nodes.Count - 1].sid = [string]$obj.SID }
+    $sid = ConvertTo-AtlasSid (Get-AtlasFirst $row 'objectsid')
+    $uac = Get-AtlasFirst $row 'useraccountcontrol'
+    $groupType = Get-AtlasFirst $row 'grouptype'
+    $enabled = $null
+    if ($null -ne $uac) { $enabled = ([int]$uac -band 2) -eq 0 }
+    $category = $null
+    $scope = $null
+    if ($type -eq 'group') {
+        $category = if (([int]$groupType -band [int]::MinValue) -ne 0) { 'Security' } else { 'Distribution' }
+        $scope = if (([int]$groupType -band 2) -ne 0) { 'Global' } elseif (([int]$groupType -band 4) -ne 0) { 'DomainLocal' } elseif (([int]$groupType -band 8) -ne 0) { 'Universal' } else { $null }
+    }
+    $nodes.Add([ordered]@{ id=$id; label=[string](Get-AtlasFirst $row 'name'); type=$type; dn=$id; sam=(Get-AtlasFirst $row 'samaccountname'); description=(Get-AtlasFirst $row 'description'); enabled=$enabled; groupCategory=$category; groupScope=$scope })
+    if ($includeEntra -and $sid) { $nodes[$nodes.Count - 1].sid = $sid }
 }
 $nodes.Add([ordered]@{id=$domain.DistinguishedName;label=$domain.DNSRoot;type='domain';dn=$domain.DistinguishedName})
 $map[$domain.DistinguishedName] = $true
-Get-ADOrganizationalUnit @adParams -Filter * -Properties Description | ForEach-Object { Add-Node $_ 'ou' }
-Get-ADObject @adParams -LDAPFilter '(objectClass=container)' -Properties Description | ForEach-Object { Add-Node $_ 'ou' }
-$groups = @(Get-ADGroup @adParams -Filter * -Properties Description,Member)
+$baseProps = 'name','distinguishedname','description'
+Search-AtlasAd $ad -Filter '(objectClass=organizationalUnit)' -Properties $baseProps | ForEach-Object { Add-Node $_ 'ou' }
+Search-AtlasAd $ad -Filter '(objectClass=container)' -Properties $baseProps | ForEach-Object { Add-Node $_ 'ou' }
+$groups = @(Search-AtlasAd $ad -Filter '(objectClass=group)' -Properties ($baseProps + 'samaccountname','grouptype','member','objectsid'))
 $groupBySid = @{}
-$groups | ForEach-Object { Add-Node $_ 'group'; $groupBySid[[string]$_.SID] = $_.DistinguishedName }
-Get-ADUser @adParams -Filter * -Properties Description,Enabled,PrimaryGroupID | ForEach-Object {
+$groups | ForEach-Object { Add-Node $_ 'group'; $groupBySid[(ConvertTo-AtlasSid (Get-AtlasFirst $_ 'objectsid'))] = [string](Get-AtlasFirst $_ 'distinguishedname') }
+Search-AtlasAd $ad -Filter '(&(objectCategory=person)(objectClass=user))' -Properties ($baseProps + 'samaccountname','useraccountcontrol','primarygroupid','objectsid') | ForEach-Object {
     Add-Node $_ 'user'
-    $primarySid = "$($domain.DomainSID)-$($_.PrimaryGroupID)"
+    $primarySid = "$($domain.DomainSID)-$(Get-AtlasFirst $_ 'primarygroupid')"
     $primary = $groupBySid[$primarySid]
-    if ($primary) { $edges.Add(@{from=$primary;to=$_.DistinguishedName;relation='member'}) }
+    if ($primary) { $edges.Add(@{from=$primary;to=[string](Get-AtlasFirst $_ 'distinguishedname');relation='member'}) }
 }
-Get-ADComputer @adParams -Filter * -Properties Description,Enabled | ForEach-Object { Add-Node $_ 'computer' }
+Search-AtlasAd $ad -Filter '(objectCategory=computer)' -Properties ($baseProps + 'samaccountname','useraccountcontrol','objectsid') | ForEach-Object { Add-Node $_ 'computer' }
 foreach ($group in $groups) {
-    foreach ($member in $group.Member) {
-        if ($map.ContainsKey($member)) { $edges.Add(@{from=$group.DistinguishedName;to=$member;relation='member'}) }
+    $groupDn = [string](Get-AtlasFirst $group 'distinguishedname')
+    foreach ($member in (Get-AtlasGroupMembers $ad $group)) {
+        if ($map.ContainsKey($member)) { $edges.Add(@{from=$groupDn;to=$member;relation='member'}) }
     }
 }
 foreach ($node in $nodes) {
