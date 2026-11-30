@@ -1,5 +1,7 @@
 /Web/ADGroupAtlas.json
 /Web/ADGroupAtlas.json.*.tmp
+/Web/ADGroupAtlas.data.js
+/Web/ADGroupAtlas.data.js.*.tmp
 /Logs/
 
 # Local test data (real directory exports, never commit)

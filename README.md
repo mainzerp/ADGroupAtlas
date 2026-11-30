@@ -33,7 +33,7 @@ Without `-Credential`, the initial export uses the current PowerShell account's 
 
 After installation succeeds, you can remove the extracted source folder.
 
-Local file mode: import Web\ADGroupAtlas.json manually via Snapshots > Import snapshot. HTTPS mode: automatic load on page open; Refresh data button for updates. No background browser polling. The explorer starts empty until a published export is available or a snapshot is imported.
+Local file mode (opening `Web\index.html` from disk): the page loads the latest export on open from `Web\ADGroupAtlas.data.js`, which every export writes next to `ADGroupAtlas.json` with the same data. Browsers do not let a page opened from disk read the JSON file directly, but they do load a script next to it. **Refresh data** reloads it after the next export. Until the first export with this version has run, import `Web\ADGroupAtlas.json` via Snapshots > Import snapshot. HTTPS mode: automatic load of `ADGroupAtlas.json` on page open; Refresh data button for updates. No background browser polling. `ADGroupAtlas.data.js` holds the same directory data as the JSON file, so protect it the same way when the `Web` folder is shared or hosted.
 
 ## Optional Microsoft Entra ID export
 

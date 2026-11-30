@@ -19,6 +19,10 @@ $logDir = Join-Path $PSScriptRoot '..\Logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir 'export.log'
 $tmp = $OutputPath + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+# The same data as a script next to index.html: a page opened from disk (file://) may load a script, but browsers
+# block it from fetching the JSON file.
+$dataScript = Join-Path ([IO.Path]::GetDirectoryName($OutputPath)) 'ADGroupAtlas.data.js'
+$tmpScript = $dataScript + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
 try {
 . (Join-Path $PSScriptRoot 'AdLdap.ps1')
 $ad = Connect-AtlasAd -Credential $Credential -Server $AdServer
@@ -84,8 +88,10 @@ if ($includeEntra) {
 $json = @{domain=$domain.DNSRoot;exportedAt=[DateTime]::UtcNow.ToString('o');nodes=@($nodes.ToArray());edges=@($edges.ToArray())} | ConvertTo-Json -Depth 6
 [IO.File]::WriteAllText($tmp,$json,(New-Object System.Text.UTF8Encoding($false)))
 if ([IO.File]::Exists($OutputPath)) { [IO.File]::Replace($tmp,$OutputPath,[NullString]::Value) } else { [IO.File]::Move($tmp,$OutputPath) }
+[IO.File]::WriteAllText($tmpScript,'window.ADGroupAtlasData=' + $json + ';',(New-Object System.Text.UTF8Encoding($false)))
+if ([IO.File]::Exists($dataScript)) { [IO.File]::Replace($tmpScript,$dataScript,[NullString]::Value) } else { [IO.File]::Move($tmpScript,$dataScript) }
 Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) OK nodes=$($nodes.Count) edges=$($edges.Count) emptyContainersSkipped=$removedContainers"
 Write-Host "Export: $OutputPath ($($nodes.Count) nodes, $($edges.Count) edges)"
 
 } catch { Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) ERROR $($_.Exception.Message)"; throw }
-finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force } }
+finally { foreach ($file in $tmp, $tmpScript) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force } } }
