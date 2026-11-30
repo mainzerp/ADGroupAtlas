@@ -55,8 +55,10 @@ foreach ($module in 'Microsoft.Graph.Authentication', 'Microsoft.Graph.Applicati
 Import-Module Microsoft.Graph.Authentication, Microsoft.Graph.Applications
 
 # --- 2. Entra app registration ------------------------------------------------------------
-Write-Host '[2/4] Creating the Entra app registration (browser sign-in follows)'
-Connect-MgGraph -Scopes 'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All' -ContextScope Process -NoWelcome | Out-Null
+Write-Host '[2/4] Creating the Entra app registration'
+Write-Host '  Sign in with the device code shown below: open the URL on any device with a browser.'
+# Device code avoids the WAM/browser window, which often fails in elevated sessions and on servers.
+Connect-MgGraph -Scopes 'Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All' -UseDeviceAuthentication -ContextScope Process -NoWelcome | Out-Null
 try {
     $tenantId = (Get-MgContext).TenantId
     if (Get-MgApplication -Filter "displayName eq '$AppName'") { throw "An app registration named '$AppName' already exists. Remove it or use -AppName." }

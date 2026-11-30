@@ -71,7 +71,7 @@ For an existing installation, update `Web\index.html` and add or replace the exp
 
 ### One-step setup
 
-`Setup-ADGroupAtlas.ps1` does all of the above in one run from an elevated Windows PowerShell on the management server: it installs the Graph modules, creates the Entra app registration with the required permissions and admin consent, creates a client secret, downloads ADGroupAtlas from GitHub and runs the installer with a scheduled export. It asks for the service account and signs in to Entra in the browser, which needs Global Administrator or Privileged Role Administrator. Add `-IncludeHiddenMembership` to also grant `Member.Read.Hidden`.
+`Setup-ADGroupAtlas.ps1` does all of the above in one run from an elevated Windows PowerShell on the management server: it installs the Graph modules, creates the Entra app registration with the required permissions and admin consent, creates a client secret, downloads ADGroupAtlas from GitHub and runs the installer with a scheduled export. It asks for the service account and signs in to Entra with a device code (open the shown URL on any device and enter the code), which needs Global Administrator or Privileged Role Administrator. Add `-IncludeHiddenMembership` to also grant `Member.Read.Hidden`.
 
 ```powershell
 .\Setup-ADGroupAtlas.ps1 -IntervalMinutes 60
