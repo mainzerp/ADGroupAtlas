@@ -102,22 +102,42 @@ if (!$task -or ($task.Actions | Where-Object { $_.Arguments -like "*$exportScrip
     Write-Host "  & '$exportScript' -Credential (Get-Credential) [-AdServer <DC FQDN>] [Entra parameters]"
     return
 }
+if (($task.Actions | Select-Object -First 1).Arguments -notlike '*-ExecutionPolicy*') {
+    Write-Warning "The scheduled task starts PowerShell without -ExecutionPolicy. Where the policy is Restricted (the default on Windows clients), the export script does not run (task result 1, no log entry). Add '-ExecutionPolicy RemoteSigned' in front of -File in the task arguments (Task Scheduler > Properties > Actions); saving asks for the task account password."
+}
 Write-Host "[4/4] Starting the scheduled task '$taskName' once to test the new version"
 $log = Join-Path $InstallPath 'Logs\export.log'
 $logLines = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
 $started = Get-Date
+$previousRun = (Get-ScheduledTaskInfo -TaskName $taskName).LastRunTime
 Start-ScheduledTask -TaskName $taskName
 do {
     Start-Sleep -Seconds 5
     $state = (Get-ScheduledTask -TaskName $taskName).State
-} while ($state -eq 'Running' -and (Get-Date) -lt $started.AddMinutes($ExportTimeoutMinutes))
+    $info = Get-ScheduledTaskInfo -TaskName $taskName
+    # Wait while it runs or is queued, and give it up to a minute to start at all.
+    $waiting = $state -in 'Running', 'Queued' -or ($info.LastRunTime -eq $previousRun -and (Get-Date) -lt $started.AddMinutes(1))
+} while ($waiting -and (Get-Date) -lt $started.AddMinutes($ExportTimeoutMinutes))
 if ($state -eq 'Running') {
     Write-Warning "The export is still running after $ExportTimeoutMinutes minutes. Check $log later."
     return
 }
-$info = Get-ScheduledTaskInfo -TaskName $taskName
 $newLines = if (Test-Path $log) { @(Get-Content $log | Select-Object -Skip $logLines) } else { @() }
 foreach ($line in $newLines) { Write-Host "  $line" }
+# 0x41303 (267011): the task has never run. Windows could not start it, so the export itself was not reached.
+if ($info.LastTaskResult -eq 0x41303 -or $info.LastRunTime -eq $previousRun) {
+    $account = (Get-ScheduledTask -TaskName $taskName).Principal.UserId
+    Write-Warning "The scheduled task did not start, so the new version was not tested. The program files are updated. Most likely the task account '$account' lacks the right 'Log on as a batch job' on this server (secpol.msc > Local Policies > User Rights Assignment, or a GPO), or its stored password is outdated (re-enter it in Task Scheduler)."
+    try {
+        $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-TaskScheduler/Operational'; StartTime = $started.AddSeconds(-5) } -ErrorAction Stop |
+            Where-Object { $_.Message -like "*$taskName*" } | Select-Object -First 5)
+        foreach ($event in $events) { Write-Host "  Task Scheduler $($event.TimeCreated.ToString('HH:mm:ss')) [$($event.Id)]: $(($event.Message -split "`r?`n")[0])" }
+        if (!$events) { Write-Host '  Task Scheduler history has no entries for this start. Enable it under Task Scheduler > Action > Enable All Tasks History to see the reason.' }
+    } catch {
+        Write-Host '  Task Scheduler history is not available. Enable it under Task Scheduler > Action > Enable All Tasks History to see the reason.'
+    }
+    return
+}
 if ($info.LastTaskResult -ne 0 -or ($newLines -match ' ERROR ')) {
     Write-Warning "The export failed (task result $($info.LastTaskResult)). The previous published export is kept. To roll back, copy the files from $backup back into $InstallPath."
 } else {

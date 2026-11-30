@@ -36,7 +36,9 @@ function New-AtlasAdEntry($Context, [string]$Path) {
         New-Object System.DirectoryServices.DirectoryEntry($Path, $Context.Credential.UserName, $Context.Credential.GetNetworkCredential().Password, [System.DirectoryServices.AuthenticationTypes]::SecureSocketsLayer)
     } else {
         # Current Windows identity (for example the scheduled task account), negotiated inside TLS.
-        New-Object System.DirectoryServices.DirectoryEntry($Path, $null, $null, ([System.DirectoryServices.AuthenticationTypes]::SecureSocketsLayer -bor [System.DirectoryServices.AuthenticationTypes]::Secure))
+        # [NullString]::Value, not $null: PowerShell turns $null into an empty string for .NET string parameters,
+        # and empty credentials make ADSI bind anonymously (RootDSE still works, searches then fail).
+        New-Object System.DirectoryServices.DirectoryEntry($Path, [NullString]::Value, [NullString]::Value, ([System.DirectoryServices.AuthenticationTypes]::SecureSocketsLayer -bor [System.DirectoryServices.AuthenticationTypes]::Secure))
     }
 }
 

@@ -27,7 +27,7 @@ For scheduled exports, use this installer command on a fresh installation.
 .\Install-ADGroupAtlas.ps1 -Schedule -Credential $cred -IntervalMinutes 60
 ```
 
-Windows Task Scheduler stores the account credentials and runs subsequent exports under that account. The account needs **Log on as a batch job** on the management server. Check the task's last run result and `Logs\export.log` after a scheduled run.
+Windows Task Scheduler stores the account credentials and runs subsequent exports under that account. The task starts PowerShell with `-ExecutionPolicy RemoteSigned` for this process only, so it also runs where the local policy is Restricted; a policy set by Group Policy still applies. The account needs **Log on as a batch job** on the management server. Check the task's last run result and `Logs\export.log` after a scheduled run.
 
 Without `-Credential`, the initial export uses the current PowerShell account's AD permissions. `-AdServer` is also added to the scheduled task's arguments.
 

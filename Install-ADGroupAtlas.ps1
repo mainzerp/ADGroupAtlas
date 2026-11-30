@@ -68,7 +68,7 @@ if($Schedule){
     & icacls.exe $secretFile /grant "$($account):R" | Out-Null
     if($LASTEXITCODE){throw 'Service account ACL failed for the Entra client secret.'}
   }
-  $action=New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -File `"$script`"$adArguments$entraArguments"
+  $action=New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File `"$script`"$adArguments$entraArguments"
   $trigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes)
   $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable
   Register-ScheduledTask -TaskName 'ADGroupAtlas Export' -Action $action -Trigger $trigger -Settings $settings -User $account -Password $Credential.GetNetworkCredential().Password -RunLevel Limited | Out-Null
