@@ -120,6 +120,30 @@ function Search-AtlasAd {
     } finally { Close-AtlasObject $searcher; Close-AtlasObject $entry }
 }
 
+function Remove-AtlasEmptyContainers {
+    # Drops CN= containers (for example CN=System with its group policy internals) that hold no
+    # OU, group, user or computer anywhere below them. Organizational units are always kept.
+    # Returns the number of removed nodes.
+    param($Nodes, [hashtable]$Map, [hashtable]$ContainerIds)
+    $parentOf = @{}
+    foreach ($node in $Nodes) {
+        # Match escaped character pairs before looking for the RDN separator.
+        if ($node.type -ne 'domain' -and $node.id -match '(?s)^(?:\\.|[^\\,])*,(.+)$') { $parentOf[$node.id] = $Matches[1] }
+    }
+    $keep = @{}
+    foreach ($node in $Nodes) {
+        if ($node.type -eq 'domain' -or $ContainerIds.ContainsKey($node.id)) { continue }
+        $parent = $parentOf[$node.id]
+        while ($parent -and !$keep.ContainsKey($parent)) { $keep[$parent] = $true; $parent = $parentOf[$parent] }
+    }
+    $removed = 0
+    for ($i = $Nodes.Count - 1; $i -ge 0; $i--) {
+        $id = $Nodes[$i].id
+        if ($ContainerIds.ContainsKey($id) -and !$keep.ContainsKey($id)) { $Nodes.RemoveAt($i); $Map.Remove($id); $removed++ }
+    }
+    return $removed
+}
+
 function Get-AtlasGroupMembers {
     # Member DNs of a group row, including ranged retrieval for groups with more than 1500 members.
     param($Context, [hashtable]$Group)

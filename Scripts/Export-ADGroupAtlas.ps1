@@ -47,7 +47,13 @@ $nodes.Add([ordered]@{id=$domain.DistinguishedName;label=$domain.DNSRoot;type='d
 $map[$domain.DistinguishedName] = $true
 $baseProps = 'name','distinguishedname','description'
 Search-AtlasAd $ad -Filter '(objectClass=organizationalUnit)' -Properties $baseProps | ForEach-Object { Add-Node $_ 'ou' }
-Search-AtlasAd $ad -Filter '(objectClass=container)' -Properties $baseProps | ForEach-Object { Add-Node $_ 'ou' }
+# CN= containers, including CN=Builtin (class builtinDomain) for the built-in groups. Containers
+# without exported objects below them are removed further down.
+$containerIds = @{}
+Search-AtlasAd $ad -Filter '(|(objectClass=container)(objectClass=builtinDomain))' -Properties $baseProps | ForEach-Object {
+    Add-Node $_ 'ou'
+    $containerIds[[string](Get-AtlasFirst $_ 'distinguishedname')] = $true
+}
 $groups = @(Search-AtlasAd $ad -Filter '(objectClass=group)' -Properties ($baseProps + 'samaccountname','grouptype','member','objectsid'))
 $groupBySid = @{}
 $groups | ForEach-Object { Add-Node $_ 'group'; $groupBySid[(ConvertTo-AtlasSid (Get-AtlasFirst $_ 'objectsid'))] = [string](Get-AtlasFirst $_ 'distinguishedname') }
@@ -64,6 +70,7 @@ foreach ($group in $groups) {
         if ($map.ContainsKey($member)) { $edges.Add(@{from=$groupDn;to=$member;relation='member'}) }
     }
 }
+$removedContainers = Remove-AtlasEmptyContainers -Nodes $nodes -Map $map -ContainerIds $containerIds
 foreach ($node in $nodes) {
     if ($node.type -eq 'domain') { continue }
     # Match escaped character pairs before looking for the RDN separator.
@@ -77,7 +84,7 @@ if ($includeEntra) {
 $json = @{domain=$domain.DNSRoot;exportedAt=[DateTime]::UtcNow.ToString('o');nodes=@($nodes.ToArray());edges=@($edges.ToArray())} | ConvertTo-Json -Depth 6
 [IO.File]::WriteAllText($tmp,$json,(New-Object System.Text.UTF8Encoding($false)))
 if ([IO.File]::Exists($OutputPath)) { [IO.File]::Replace($tmp,$OutputPath,[NullString]::Value) } else { [IO.File]::Move($tmp,$OutputPath) }
-Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) OK nodes=$($nodes.Count) edges=$($edges.Count)"
+Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) OK nodes=$($nodes.Count) edges=$($edges.Count) emptyContainersSkipped=$removedContainers"
 Write-Host "Export: $OutputPath ($($nodes.Count) nodes, $($edges.Count) edges)"
 
 } catch { Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) ERROR $($_.Exception.Message)"; throw }

@@ -12,7 +12,11 @@ The screenshots below were captured with fictional directory data for documentat
 
 **Group explorer** shows group memberships and any resource mappings in the loaded dataset. **OU structure** shows the container hierarchy. **Combined view** overlays memberships on the hierarchy.
 
-Use the search field to find and select an object by name, account name, or distinguished name. Click a node for details and double-click to expand or collapse its branch. Drag the background to pan, scroll to zoom, or select **Fit view**. Select object types in the legend to highlight them.
+Use the search field to find and select an object by name, account name, or distinguished name. The map reads from left to right: each object's children sit to its right, and long lists of siblings wrap into columns. Select an object to highlight all of its paths. Click a node for details and double-click to expand or collapse its branch. In **Group explorer** every group lists all of its direct members, so a user appears under each group it belongs to. A nested group unfolds its own members only at its first place; further places show it with a dashed border and ↗ count. Group explorer starts with all groups expanded; OU structure and Combined view start with the OUs that hold further OUs expanded. In Combined view, memberships are drawn as paler lines until you select an object.
+
+To draw a tree of certain object types only, select them under **Object types** and tick **Build tree from selected types only**. For example, select the distribution group types to see just the distribution groups and how they nest. Objects of other types are left out; their members move up to the nearest shown parent and are linked with a dotted line. In OU structure and Combined view, the OUs that hold a match stay in place as the frame. **Clear selection** removes the types again.
+
+**Export PNG** downloads the whole current map, not just the visible part, as an image in the light theme. **Export PDF** opens the same image in a new window; choose **Print / Save as PDF** there. Very large maps are scaled down to stay within browser limits, so filter by type or hide users for a readable export. Drag the background to pan, scroll to zoom, or select **Fit view**. Select object types in the legend to highlight them.
 
 The sidebar switch turns the navigation into an icon rail. Select it again to restore the labels.
 

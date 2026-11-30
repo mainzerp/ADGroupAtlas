@@ -51,6 +51,7 @@ $identity=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 if($LASTEXITCODE -ne 0){throw 'Failed to secure installation directory.'}
 foreach($folder in 'Scripts','Web','Config','Logs'){New-Item -ItemType Directory -Path (Join-Path $InstallPath $folder) | Out-Null; Copy-Item (Join-Path $PSScriptRoot "$folder\*") (Join-Path $InstallPath $folder) -Recurse -Force -ErrorAction SilentlyContinue}
 Copy-Item (Join-Path $PSScriptRoot 'Uninstall-ADGroupAtlas.ps1') $InstallPath
+Copy-Item (Join-Path $PSScriptRoot 'Update-ADGroupAtlas.ps1') $InstallPath
 Copy-Item (Join-Path $PSScriptRoot 'README.md') $InstallPath
 Copy-Item (Join-Path $PSScriptRoot 'docs') $InstallPath -Recurse
 if ($EntraClientSecret) { & (Join-Path $InstallPath 'Scripts\Set-EntraClientSecret.ps1') -Path $secretFile -Secret $EntraClientSecret }
