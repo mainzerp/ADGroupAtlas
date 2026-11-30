@@ -7,7 +7,8 @@ param(
   [ValidateRange(5,1440)][int]$IntervalMinutes=60,
   [guid]$EntraTenantId = [guid]::Empty,
   [guid]$EntraClientId = [guid]::Empty,
-  [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$EntraCertificateThumbprint
+  [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$EntraCertificateThumbprint,
+  [SecureString]$EntraClientSecret
 )
 $ErrorActionPreference='Stop'
 $InstallPath=[IO.Path]::GetFullPath($InstallPath)
@@ -16,18 +17,25 @@ if($Schedule -and !$Credential){throw 'Scheduling requires -Credential.'}
 Import-Module ActiveDirectory -ErrorAction Stop
 $exportParams = @{}
 $entraArguments = ''
-if ($EntraTenantId -ne [guid]::Empty -or $EntraClientId -ne [guid]::Empty -or $EntraCertificateThumbprint) {
-  if ($EntraTenantId -eq [guid]::Empty -or $EntraClientId -eq [guid]::Empty -or !$EntraCertificateThumbprint) {
-    throw 'Entra export requires EntraTenantId, EntraClientId and EntraCertificateThumbprint.'
+$secretFile = Join-Path $InstallPath 'Config\entra-client-secret.bin'
+if ($EntraTenantId -ne [guid]::Empty -or $EntraClientId -ne [guid]::Empty -or $EntraCertificateThumbprint -or $EntraClientSecret) {
+  if ($EntraTenantId -eq [guid]::Empty -or $EntraClientId -eq [guid]::Empty -or (!$EntraCertificateThumbprint -eq !$EntraClientSecret)) {
+    throw 'Entra export requires EntraTenantId, EntraClientId and exactly one of EntraCertificateThumbprint or EntraClientSecret.'
   }
   $exportParams.EntraTenantId = $EntraTenantId
   $exportParams.EntraClientId = $EntraClientId
-  $exportParams.EntraCertificateThumbprint = $EntraCertificateThumbprint
-  $entraArguments = " -EntraTenantId $EntraTenantId -EntraClientId $EntraClientId -EntraCertificateThumbprint $EntraCertificateThumbprint"
+  $entraArguments = " -EntraTenantId $EntraTenantId -EntraClientId $EntraClientId"
+  if ($EntraClientSecret) {
+    $exportParams.EntraClientSecretFile = $secretFile
+    $entraArguments += " -EntraClientSecretFile `"$secretFile`""
+  } else {
+    $exportParams.EntraCertificateThumbprint = $EntraCertificateThumbprint
+    $entraArguments += " -EntraCertificateThumbprint $EntraCertificateThumbprint"
+  }
 }
 if ($Credential) {
   $exportParams.Credential = $Credential
-  Get-ADDomain -Current LocalComputer @exportParams | Out-Null
+  Get-ADDomain -Current LocalComputer -Credential $Credential | Out-Null
 } else {
   Get-ADDomain | Out-Null
 }
@@ -41,6 +49,7 @@ foreach($folder in 'Scripts','Web','Config','Logs'){New-Item -ItemType Directory
 Copy-Item (Join-Path $PSScriptRoot 'Uninstall-ADGroupAtlas.ps1') $InstallPath
 Copy-Item (Join-Path $PSScriptRoot 'README.md') $InstallPath
 Copy-Item (Join-Path $PSScriptRoot 'docs') $InstallPath -Recurse
+if ($EntraClientSecret) { & (Join-Path $InstallPath 'Scripts\Set-EntraClientSecret.ps1') -Path $secretFile -Secret $EntraClientSecret }
 $script=Join-Path $InstallPath 'Scripts\Export-ADGroupAtlas.ps1'
 & $script @exportParams
 if($Schedule){
@@ -50,6 +59,10 @@ if($Schedule){
   if($LASTEXITCODE){throw 'Service account ACL failed for the installation directory.'}
   & icacls.exe (Join-Path $InstallPath 'Scripts') /grant "$($account):(OI)(CI)RX" | Out-Null
   if($LASTEXITCODE){throw 'Service account ACL failed.'}
+  if ($EntraClientSecret) {
+    & icacls.exe $secretFile /grant "$($account):R" | Out-Null
+    if($LASTEXITCODE){throw 'Service account ACL failed for the Entra client secret.'}
+  }
   $action=New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -File `"$script`"$entraArguments"
   $trigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes)
   $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable

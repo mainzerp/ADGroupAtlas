@@ -41,20 +41,33 @@ The exporter can add Entra security groups, Microsoft 365 groups, and classic di
 
 1. Install `Microsoft.Graph.Authentication` on the management server with `Install-Module Microsoft.Graph.Authentication -Scope AllUsers`. See the [Graph PowerShell prerequisites](https://learn.microsoft.com/en-us/powershell/microsoftgraph/installation).
 2. Register a single-tenant app in Microsoft Entra ID. Grant admin consent for the Microsoft Graph **application** permissions `GroupMember.Read.All` and `User.Read.All`. The exporter uses the latter to read names and on-premises SIDs for user members. If the tenant has groups with hidden membership, grant `Member.Read.Hidden` to include them. See [group member permissions](https://learn.microsoft.com/en-us/graph/api/group-list-members?view=graph-rest-1.0) and [user list permissions](https://learn.microsoft.com/en-us/graph/api/user-list?view=graph-rest-1.0).
-3. Upload the certificate's public key to the app registration. Install the certificate with its private key in the management server's **Local Computer → Personal** certificate store. The account running the first export and any scheduled export account both need read access to the private key. See [Graph PowerShell app-only authentication](https://learn.microsoft.com/en-us/powershell/microsoftgraph/authentication-commands).
+3. Authenticate the app with **either** a certificate **or** a client secret (use one, not both):
+   - **Certificate (recommended):** Upload the certificate's public key to the app registration. Install the certificate with its private key in the management server's **Local Computer → Personal** certificate store. The account running the first export and any scheduled export account both need read access to the private key. See [Graph PowerShell app-only authentication](https://learn.microsoft.com/en-us/powershell/microsoftgraph/authentication-commands).
+   - **Client secret:** Under *Certificates & secrets* in the app registration, create a client secret and copy its **Value** (not the secret ID). Secrets expire (24 months at most), so the export fails after expiry until you create a new secret and store it again. Requires `Microsoft.Graph.Authentication` 2.0 or later.
 
-Pass the Directory (tenant) ID, Application (client) ID, and certificate thumbprint to the installer. Add `-Schedule -IntervalMinutes 60` to the command if you want scheduled exports.
+Pass the Directory (tenant) ID, Application (client) ID, and either the certificate thumbprint or the client secret to the installer. Add `-Schedule -IntervalMinutes 60` to the command if you want scheduled exports.
 
 ```powershell
+# Certificate
 $entra = @{
     EntraTenantId               = '<directory-tenant-id>'
     EntraClientId               = '<application-client-id>'
     EntraCertificateThumbprint  = '<certificate-thumbprint>'
 }
 .\Install-ADGroupAtlas.ps1 -Credential $cred @entra
+
+# Client secret
+$entra = @{
+    EntraTenantId     = '<directory-tenant-id>'
+    EntraClientId     = '<application-client-id>'
+    EntraClientSecret = Read-Host -Prompt 'Entra client secret value' -AsSecureString
+}
+.\Install-ADGroupAtlas.ps1 -Credential $cred @entra
 ```
 
-For an existing installation, update `Web\index.html` and add or replace the two export scripts in `Scripts`. Run `Scripts\Export-ADGroupAtlas.ps1` with the same three Entra parameters. For scheduled exports, append those parameters and their values to the task's PowerShell arguments. The tenant ID, client ID, and thumbprint identify the app and certificate. The private key stays in the certificate store.
+With a client secret, the installer stores the value in `Config\entra-client-secret.bin`, encrypted with machine-scope DPAPI. Only that computer can decrypt it, and NTFS permissions limit the file to administrators, SYSTEM, the installing account and the scheduled task account. Anyone who can read the file on the server can use the secret, so treat it like the secret itself. The scheduled task references the file path and never contains the secret.
+
+For an existing installation, update `Web\index.html` and add or replace the export scripts in `Scripts` (including `Set-EntraClientSecret.ps1` for secret authentication). Run `Scripts\Export-ADGroupAtlas.ps1` with `-EntraTenantId`, `-EntraClientId` and either `-EntraCertificateThumbprint` or `-EntraClientSecretFile`. For scheduled exports, append those parameters and their values to the task's PowerShell arguments. To create or rotate the secret file, run `Scripts\Set-EntraClientSecret.ps1 -Path <install>\Config\entra-client-secret.bin` as an administrator and enter the secret when prompted. Make sure the scheduled task account can read the file. The private key of a certificate stays in the certificate store.
 
 If the Graph query fails, the exporter keeps the previous published snapshot and records the failure in `Logs\export.log`. Exchange Online dynamic distribution groups require a separate Exchange export. Microsoft Graph v1.0 can also omit service principals from group membership results. See [Graph group types](https://learn.microsoft.com/en-us/graph/api/resources/groups-overview?view=graph-rest-1.0) and [limitations of the members endpoint](https://learn.microsoft.com/en-us/graph/api/group-list-members?view=graph-rest-1.0).
 

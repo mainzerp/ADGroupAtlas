@@ -4,13 +4,15 @@ param(
     [PSCredential]$Credential,
     [guid]$EntraTenantId = [guid]::Empty,
     [guid]$EntraClientId = [guid]::Empty,
-    [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$EntraCertificateThumbprint
+    [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$EntraCertificateThumbprint,
+    [string]$EntraClientSecretFile
 )
 $ErrorActionPreference = 'Stop'
-$includeEntra = $EntraTenantId -ne [guid]::Empty -or $EntraClientId -ne [guid]::Empty -or $EntraCertificateThumbprint
-if ($includeEntra -and ($EntraTenantId -eq [guid]::Empty -or $EntraClientId -eq [guid]::Empty -or !$EntraCertificateThumbprint)) {
-    throw 'Entra export requires EntraTenantId, EntraClientId and EntraCertificateThumbprint.'
+$includeEntra = $EntraTenantId -ne [guid]::Empty -or $EntraClientId -ne [guid]::Empty -or $EntraCertificateThumbprint -or $EntraClientSecretFile
+if ($includeEntra -and ($EntraTenantId -eq [guid]::Empty -or $EntraClientId -eq [guid]::Empty -or (!$EntraCertificateThumbprint -eq !$EntraClientSecretFile))) {
+    throw 'Entra export requires EntraTenantId, EntraClientId and exactly one of EntraCertificateThumbprint or EntraClientSecretFile.'
 }
+if ($EntraClientSecretFile) { $EntraClientSecretFile = [IO.Path]::GetFullPath($EntraClientSecretFile) }
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 $logDir = Join-Path $PSScriptRoot '..\Logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -62,7 +64,7 @@ foreach ($node in $nodes) {
     }
 }
 if ($includeEntra) {
-    & (Join-Path $PSScriptRoot 'Add-EntraSnapshot.ps1') -TenantId $EntraTenantId -ClientId $EntraClientId -CertificateThumbprint $EntraCertificateThumbprint -Nodes $nodes -Edges $edges
+    & (Join-Path $PSScriptRoot 'Add-EntraSnapshot.ps1') -TenantId $EntraTenantId -ClientId $EntraClientId -CertificateThumbprint $EntraCertificateThumbprint -ClientSecretFile $EntraClientSecretFile -Nodes $nodes -Edges $edges
 }
 $json = @{domain=$domain.DNSRoot;exportedAt=[DateTime]::UtcNow.ToString('o');nodes=@($nodes.ToArray());edges=@($edges.ToArray())} | ConvertTo-Json -Depth 6
 [IO.File]::WriteAllText($tmp,$json,(New-Object System.Text.UTF8Encoding($false)))

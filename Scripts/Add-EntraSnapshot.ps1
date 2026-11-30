@@ -3,6 +3,7 @@ param(
     [guid]$TenantId,
     [guid]$ClientId,
     [string]$CertificateThumbprint,
+    [string]$ClientSecretFile,
     [System.Collections.Generic.List[object]]$Nodes,
     [System.Collections.Generic.List[object]]$Edges
 )
@@ -61,10 +62,25 @@ function Add-EntraObject($Cloud, [string]$Type, $LocalBySid, $CloudBySid) {
     return $node
 }
 
-$certificate = Get-Item -LiteralPath "Cert:\LocalMachine\My\$CertificateThumbprint"
-if (!$certificate.HasPrivateKey) { throw 'The Entra certificate must have a private key.' }
+if (!$CertificateThumbprint -eq !$ClientSecretFile) { throw 'Specify exactly one of CertificateThumbprint or ClientSecretFile.' }
 Import-Module Microsoft.Graph.Authentication
-Connect-MgGraph -TenantId $TenantId -ClientId $ClientId -Certificate $certificate -ContextScope Process -NoWelcome | Out-Null
+if ($CertificateThumbprint) {
+    $certificate = Get-Item -LiteralPath "Cert:\LocalMachine\My\$CertificateThumbprint"
+    if (!$certificate.HasPrivateKey) { throw 'The Entra certificate must have a private key.' }
+    Connect-MgGraph -TenantId $TenantId -ClientId $ClientId -Certificate $certificate -ContextScope Process -NoWelcome | Out-Null
+} else {
+    Add-Type -AssemblyName System.Security
+    $bytes = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($ClientSecretFile), $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
+    $secureSecret = New-Object System.Security.SecureString
+    try {
+        foreach ($char in [Text.Encoding]::UTF8.GetChars($bytes)) { $secureSecret.AppendChar($char) }
+    } finally {
+        [Array]::Clear($bytes, 0, $bytes.Length)
+    }
+    $secureSecret.MakeReadOnly()
+    $secretCredential = New-Object System.Management.Automation.PSCredential ([string]$ClientId), $secureSecret
+    Connect-MgGraph -TenantId $TenantId -ClientSecretCredential $secretCredential -ContextScope Process -NoWelcome | Out-Null
+}
 try {
     $cloudGroups = @{}
     $cloudUsers = @{}
