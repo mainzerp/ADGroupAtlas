@@ -14,6 +14,8 @@ The screenshots below were captured with fictional directory data for documentat
 
 Use the search field to find and select an object by name, account name, or distinguished name. The map reads from left to right: each object's children sit to its right, and long lists of siblings wrap into columns. Select an object to highlight all of its paths. Click a node for details and double-click to expand or collapse its branch. In **Group explorer** every group lists all of its direct members, so a user appears under each group it belongs to. A nested group unfolds its own members only at its first place; further places show it with a dashed border and ↗ count. Group explorer starts with all groups expanded; OU structure and Combined view start with the OUs that hold further OUs expanded. In Combined view, memberships are drawn as paler lines until you select an object.
 
+The **Object types** panel groups the types into **Local AD groups**, **Entra groups** (only with an Entra export) and **Other objects**. Click the panel title to fold the whole panel, or a group heading to fold just that group; the heading shows how many objects of that group are on the map and how many types you selected in it. The folded state is remembered in the browser.
+
 To draw a tree of certain object types only, select them under **Object types** and tick **Build tree from selected types only**. For example, select the distribution group types to see just the distribution groups and how they nest. Objects of other types are left out; their members move up to the nearest shown parent and are linked with a dotted line. In OU structure and Combined view, the OUs that hold a match stay in place as the frame. **Clear selection** removes the types again.
 
 **Export PNG** downloads the whole current map, not just the visible part, as an image in the light theme. **Export PDF** opens the same image in a new window; choose **Print / Save as PDF** there. Very large maps are scaled down to stay within browser limits, so filter by type or hide users for a readable export. Drag the background to pan, scroll to zoom, or select **Fit view**. Select object types in the legend to highlight them.
@@ -24,9 +26,13 @@ With an [Entra-enabled export](../README.md#optional-microsoft-entra-id-export),
 
 ![OU hierarchy in light mode with the sidebar collapsed](screenshots/ou-structure.png)
 
+## Large directories
+
+Every branch is open at the start, so all users and group members are on the map. Large maps open at a readable zoom at the top left; **Fit view** shows the whole map. Boxes outside the visible area are not drawn, and below about 30 % zoom the map is drawn without labels, so panning and zooming stay fast. Double-click a box to close its branch if you want a smaller map.
+
 ## Inspect and export an object
 
-Select a node to open the object inspector. Its tabs show properties, direct and inherited group memberships, members, or resource mappings, depending on the object. **Export JSON** downloads the selected object and its relationships. **PDF report** opens a printable report.
+Select a node to open the object inspector; it appears over the map only while an object is selected, so the map always uses the whole area; close it with × or by clicking the background. Its tabs show properties, direct and inherited group memberships, members, or resource mappings, depending on the object. **Export JSON** downloads the selected object and its relationships. **PDF report** opens a printable report.
 
 The **Access** tab displays explicit mappings from the loaded dataset. The standard AD export does not scan share or NTFS ACLs.
 
