@@ -19,7 +19,7 @@
 param(
     [string]$InstallPath = 'C:\ADGroupAtlas',
     [string]$AppName = 'ADGroupAtlas Export',
-    [PSCredential]$ServiceCredential = (Get-Credential -Message 'Service account (DOMAIN\user): reads AD and runs the scheduled export'),
+    [PSCredential]$ServiceCredential = (Get-Credential -Message 'Active Directory account (DOMAIN\user or user@domain) with read access to AD. It is also used for the scheduled export.'),
     [ValidateRange(5,1440)][int]$IntervalMinutes = 60,
     [ValidateRange(1,24)][int]$SecretValidMonths = 12,
     [switch]$IncludeHiddenMembership,
@@ -44,6 +44,22 @@ function Invoke-Retry([scriptblock]$Action, [int]$Attempts = 8, [int]$DelaySecon
 if (Test-Path $InstallPath) { throw "$InstallPath already exists. Choose a new installation directory." }
 if (!(Get-Module -ListAvailable ActiveDirectory)) { throw 'RSAT ActiveDirectory module is missing (Install-WindowsFeature RSAT-AD-PowerShell).' }
 if (Get-ScheduledTask -TaskName 'ADGroupAtlas Export' -ErrorAction SilentlyContinue) { throw 'Scheduled task "ADGroupAtlas Export" already exists.' }
+# Check AD access first, so a failure here does not leave an Entra app behind.
+Import-Module ActiveDirectory
+$probeCredential = $ServiceCredential
+$needsDomain = $ServiceCredential.UserName -notmatch '[\\@]'
+if ($needsDomain) {
+    # No domain given: try user@<domain of this computer>.
+    $computerDomain = (Get-CimInstance Win32_ComputerSystem).Domain
+    $probeCredential = New-Object System.Management.Automation.PSCredential ("$($ServiceCredential.UserName)@$computerDomain", $ServiceCredential.Password)
+}
+try { $adDomain = Get-ADDomain -Current LocalComputer -Credential $probeCredential }
+catch { throw "Active Directory is not reachable with account '$($probeCredential.UserName)'. Use DOMAIN\user or user@domain, and make sure a domain controller with Active Directory Web Services (port 9389) is reachable: $($_.Exception.Message)" }
+if ($needsDomain) {
+    # Use DOMAIN\user from here on (the installer, ACLs and the scheduled task need that form).
+    $ServiceCredential = New-Object System.Management.Automation.PSCredential ("$($adDomain.NetBIOSName)\$($ServiceCredential.UserName)", $ServiceCredential.Password)
+}
+Write-Host "  Active Directory check OK: $($adDomain.DNSRoot), account $($ServiceCredential.UserName)"
 
 # --- 1. Microsoft Graph modules -----------------------------------------------------------
 Write-Host '[1/4] Checking Microsoft Graph PowerShell modules'
@@ -70,6 +86,7 @@ try {
 }
 try {
     $tenantId = (Get-MgContext).TenantId
+    Write-Host "  Signed in to Entra as $((Get-MgContext).Account), tenant $tenantId"
     if (Get-MgApplication -Filter "displayName eq '$AppName'") { throw "An app registration named '$AppName' already exists. Remove it or use -AppName." }
 
     $graphAppId = '00000003-0000-0000-c000-000000000000'
